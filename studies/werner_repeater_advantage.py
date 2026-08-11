@@ -1,150 +1,113 @@
+"""
+werner_repeater_advantage.py
+
+Validates the underlying physical model by simulating entanglement
+distribution over a simple 1D linear repeater chain.
+
+Instead of duplicating math, this script constructs a linear adjacency
+matrix and feeds it directly into the core `QuantumRepeaterNetwork` class.
+This guarantees the baseline validation perfectly matches the physics
+used in the macroscopic complex network simulations.
+
+Generates the 2x2 thesis-style panel showing Rate and QBER for Sequential
+and Multiplexed architectures. Outputs to the `figures/` directory.
+"""
+
+import os
+import sys
 import numpy as np
 import matplotlib.pyplot as plt
-import os
 import seaborn as sns
 
+# ---------------------------------------------------------------------------
+# Path Setup
+# ---------------------------------------------------------------------------
+# Get absolute path to the 'studies' directory
+current_dir = os.path.dirname(os.path.abspath(__file__))
+# Get the parent directory (project root)
+parent_dir = os.path.dirname(current_dir)
+# Add parent directory to sys.path to allow importing from 'src'
+if parent_dir not in sys.path:
+    sys.path.append(parent_dir)
 
-class RepeaterParams:
+from src.repeaters_NV import RepeaterParams, QuantumRepeaterNetwork
+
+
+# ---------------------------------------------------------------------------
+# Simulation Functions
+# ---------------------------------------------------------------------------
+
+def get_linear_chain_metrics(params, M, L_total, num_links):
     """
-    Physical parameters for a DV quantum repeater link.
+    Creates a linear network of `num_links + 1` nodes, where each link
+    has a physical distance of L_total / num_links. Evaluates metrics
+    using the core QuantumRepeaterNetwork class.
     """
+    nodes = num_links + 1
+    A = np.zeros((nodes, nodes))
+    dist = np.zeros((nodes, nodes))
 
-    def __init__(self):
-        self.p_det = None
-        self.alpha = None
-        self.V = None
-        self.nu = None
-        self.R_dark = None
-        self.delta_det = None
-        self.p_pair = None
-        self.eta_c = None
-        self.P_BSM = None
-        self.T_coh = None
-        self.eta_M = None
-        self.M = None
+    hop_dist = L_total / num_links
+    for i in range(num_links):
+        A[i, i + 1] = 1
+        A[i + 1, i] = 1
+        dist[i, i + 1] = hop_dist
+        dist[i + 1, i] = hop_dist
 
+    # Scale=1.0 because distances are already perfectly mapped in km
+    net = QuantumRepeaterNetwork(params, A, dist, coords=None, scale=1.0, M=M)
 
-params = RepeaterParams()
-params.p_det = 0.95
-params.alpha = 0.18
-params.V = 0.95
-params.nu = 167e3
-params.R_dark = 100
-params.delta_det = 100e-12
-params.eta_c = 0.8
-params.P_BSM = 0.9993
-params.eta_M = 0.46
-params.T_coh = 0.05
+    # The path is just a straight line from node 0 to node N
+    path = list(range(nodes))
+
+    # Extract the metrics using the exact same function as the complex network
+    R_ent, QBER, SKR, F = net.calculate_metrics(path)
+    return R_ent, QBER
 
 
-# M will be set dynamically in the plotting loop
-
-
-def binary_entropy(x):
-    """Binary Shannon entropy, safe at x=0 and x=1."""
-    x = np.clip(x, 1e-12, 1 - 1e-12)
-    return -x * np.log2(x) - (1 - x) * np.log2(1 - x)
-
-
-def build_prob_matrix(p, dist, A=1.0):
+def werner_curve_for_distance(params, M, L_total, max_hops):
     """
-    Per-link entanglement probability at distance `dist`.
-    """
-    half_dist = dist / 2
-    P_succ_single = p.p_det * p.eta_c * 10 ** (-p.alpha * half_dist / 10) * A * p.eta_M
-    p_dc = p.R_dark * p.delta_det
-
-    P_both_succ_single = 0.5 * (P_succ_single ** 2)
-    P_both_acc_single = 4 * P_succ_single * p_dc
-    P_both_raw_single = P_both_succ_single + P_both_acc_single
-
-    P_both_succ = 1 - (1 - P_both_succ_single) ** p.M
-    P_both_raw = 1 - (1 - P_both_raw_single) ** p.M
-
-    return P_both_succ, P_both_raw, P_succ_single
-
-
-def F_link(p, P_succ_single):
-    """
-    Per-link fidelity accounting for baseline visibility V, dark
-    counts, and the completely mixed state contribution of accidents.
-    """
-    p_dc = p.R_dark * p.delta_det
-    p_sig = 0.5 * (P_succ_single ** 2)
-    p_acc = 4 * P_succ_single * p_dc
-    P_total = p_sig + p_acc
-
-    if P_total == 0:
-        return 0.0
-
-    F = (0.5 * (1 + p.V) * (p_sig / P_total)) + (0.25 * (p_acc / P_total))
-    return F
-
-
-def werner_curve_for_distance(p, L_total, max_hops, A=1.0):
-    """
-    Compute the Werner-approximation end-to-end metrics for a fixed distance.
+    Compute the end-to-end metrics for a fixed distance across 1 to max_hops.
     """
     hops_arr = np.arange(1, max_hops + 1)
-    rates, QBER_W = [], []
+    rates, qbers = [], []
 
-    for N in hops_arr:
-        dist_per_hop = L_total / N
-        P_both_succ, P_both_raw, P_succ_single = build_prob_matrix(p, dist_per_hop, A)
-
-        T_link = 1.0 / P_both_raw
-        F0 = F_link(p, P_succ_single)
-        W0 = (4 * F0 - 1) / 3
-
-        T_total = T_link
-        W_current = W0
-
-        for _ in range(2, N + 1):
-            t_wait_sec = T_link / p.nu
-            W_current = W_current * np.exp(-t_wait_sec / p.T_coh)
-            W_current = W_current * W0
-            T_total = (T_total + T_link) / p.P_BSM
-
-        F_W = 0.75 * W_current + 0.25
-        Q_W = 0.5 - 0.5 * W_current
-        QBER_W.append(Q_W)
-
-        R_raw = p.nu / T_total
-        R_entanglement = R_raw * F_W
-        rates.append(R_entanglement)
+    for n in hops_arr:
+        R_ent, Q = get_linear_chain_metrics(params, M, L_total, n)
+        rates.append(R_ent)
+        qbers.append(Q)
 
     return {
         'hops': hops_arr,
         'rate': np.array(rates),
-        'QBER': np.array(QBER_W),
+        'QBER': np.array(qbers),
     }
 
 
-def plot_werner_validation_thesis_style(p, L_list, max_hops=10, save_path=None):
+# ---------------------------------------------------------------------------
+# Plotting
+# ---------------------------------------------------------------------------
+
+def plot_werner_validation_thesis_style(params, L_list, max_hops=10):
     """
-    Generates a 2x2 thesis-style panel showing Rate and QBER for Sequential
-    and Multiplexed architectures to validate repeater advantage and noise.
+    Generates a 2x2 thesis-style panel showing Rate and QBER.
     """
     print("Generating validation plots...")
     sns.set_theme(style="ticks")
 
-    # 1. Canvas size slightly increased to give larger text breathing room
     fig, axs = plt.subplots(2, 2, figsize=(9, 9))
-
     colors = ['#003f5c', '#7a5195', '#ef5675', '#ffa600']
 
     # --- ROW 1: SEQUENTIAL (M = 1) ---
-    p.M = 1
     for L_total, color in zip(L_list, colors):
-        curve = werner_curve_for_distance(p, L_total, max_hops)
+        curve = werner_curve_for_distance(params, M=1, L_total=L_total, max_hops=max_hops)
         label = f"$L = {L_total}$ km"
         axs[0, 0].plot(curve['hops'], curve['rate'], '-o', lw=1.5, markersize=4, color=color, label=label)
         axs[0, 1].plot(curve['hops'], curve['QBER'], '-o', lw=1.5, markersize=4, color=color, label=label)
 
     # --- ROW 2: MULTIPLEXED (M = 20) ---
-    p.M = 20
     for L_total, color in zip(L_list, colors):
-        curve = werner_curve_for_distance(p, L_total, max_hops)
+        curve = werner_curve_for_distance(params, M=20, L_total=L_total, max_hops=max_hops)
         label = f"$L = {L_total}$ km"
         axs[1, 0].plot(curve['hops'], curve['rate'], '-o', lw=1.5, markersize=4, color=color, label=label)
         axs[1, 1].plot(curve['hops'], curve['QBER'], '-o', lw=1.5, markersize=4, color=color, label=label)
@@ -184,13 +147,34 @@ def plot_werner_validation_thesis_style(p, L_list, max_hops=10, save_path=None):
     sns.despine()
     plt.tight_layout()
 
-    if save_path is None:
-        save_path = '../figures/werner_validation_thesis_style.pdf'
+    # Define Save Path
+    figures_dir = os.path.join(parent_dir, "figures")
+    os.makedirs(figures_dir, exist_ok=True)
+    save_path = os.path.join(figures_dir, 'werner_validation_thesis_style.pdf')
+
     plt.savefig(save_path, bbox_inches='tight')
     print(f"Graph successfully saved to: {save_path}")
     plt.show()
 
 
+# ---------------------------------------------------------------------------
+# Execution
+# ---------------------------------------------------------------------------
+
 if __name__ == '__main__':
+    # Initialize baseline NV hardware parameters
+    params = RepeaterParams()
+    params.p_det = 0.95
+    params.alpha = 0.18
+    params.V = 0.95
+    params.nu = 167e3
+    params.R_dark = 100
+    params.delta_det = 100e-12
+    params.eta_c = 0.8
+    params.P_BSM = 0.9993
+    params.eta_M = 0.46
+    params.T_coh = 0.05
+    # M will be dynamically set during the plot generation
+
     L_list = [50, 200, 500, 800]
     plot_werner_validation_thesis_style(params, L_list, max_hops=10)

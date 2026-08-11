@@ -2,8 +2,8 @@
 test_routing_scenarios_no_multiplexing.py
 
 Same validation approach as test_routing_scenarios.py, but for the
-NO-MULTIPLEXING case (multiplexing_type=None) with dmax = 111 km and the
-following predicted Dijkstra-vs-physics clash:
+NO-MULTIPLEXING case (M=1) with dmax = 111 km and the following predicted
+Dijkstra-vs-physics clash:
 
     Scenario 1 (Baseline, 90 km):
         1A: 1 hop x 90 km
@@ -32,15 +32,23 @@ things right), this script asserts the *predicted mismatches* -- i.e. it
 checks that the clash actually shows up in the physical simulation, which
 is the point of this particular test.
 
-Run:
-    python test_routing_scenarios_no_multiplexing.py
-
-Requires repeaters_NV.py importable (same folder / PYTHONPATH).
+Run from the root or studies/ directory:
+    python studies/test_routing_scenarios_no_multiplexing.py
 """
 
+import os
+import sys
 import copy
 import numpy as np
 import pandas as pd
+
+# ---------------------------------------------------------------------------
+# Path Setup
+# ---------------------------------------------------------------------------
+current_dir = os.path.dirname(os.path.abspath(__file__))
+parent_dir = os.path.dirname(current_dir)
+if parent_dir not in sys.path:
+    sys.path.append(parent_dir)
 
 from src.repeaters_NV import RepeaterParams, QuantumRepeaterNetwork
 
@@ -48,11 +56,8 @@ pd.set_option("display.width", 160)
 pd.set_option("display.max_columns", None)
 
 # ---------------------------------------------------------------------------
-# 1. Baseline parameters -- NO MULTIPLEXING (multiplexing_type=None, as below)
+# 1. Baseline parameters -- NO MULTIPLEXING (M=1)
 # ---------------------------------------------------------------------------
-# Same caveat as before: adjust these to your real thesis values. Only the
-# distances and dmax were specified for this test; everything else here is
-# still a placeholder split of the ~10% baseline hardware efficiency etc.
 params = RepeaterParams()
 params.p_det     = 0.95
 params.alpha     = 0.18
@@ -64,14 +69,14 @@ params.eta_c     = 0.8
 params.P_BSM     = 0.9993
 params.eta_M     = 0.46
 params.T_coh     = 0.05
-params.M         = None       # not used, no multiplexing
+params.M         = 1          # Set to 1 for no multiplexing
 
-ARCHITECTURE      = 'node'    # <-- match your real setup
-MULTIPLEXING_TYPE = None      # no multiplexing, as requested
-DISTILLATION      = False
-DISTILLATION_TIME = 'before_swap'
+DMAX = 111.0  # km, pruning threshold for this test
 
-DMAX = 111.0  # km, new pruning threshold for this test
+# Define where to save the output CSV
+RESULTS_DIR = os.path.join(parent_dir, "results")
+os.makedirs(RESULTS_DIR, exist_ok=True)
+OUTPUT_CSV = os.path.join(RESULTS_DIR, "routing_scenario_results_no_multiplexing.csv")
 
 
 def prune_by_distance(net, dmax):
@@ -134,12 +139,10 @@ def build_scenario_graph(candidate_hop_lengths):
 
 def run_scenario(scenario_label, candidate_hop_lengths, params, dmax=None):
     A, dist, paths = build_scenario_graph(candidate_hop_lengths)
-    net = QuantumRepeaterNetwork(
-        params, A, dist, coords=None,
-        architecture=ARCHITECTURE, scale='city',
-        distillation=DISTILLATION, multiplexing_type=MULTIPLEXING_TYPE,
-        distillation_time=DISTILLATION_TIME,
-    )
+
+    # Scale=1.0 because distances are already manually set in kilometers
+    net = QuantumRepeaterNetwork(params, A, dist, coords=None, scale=1.0)
+
     if dmax is not None:
         net = prune_by_distance(net, dmax)
 
@@ -156,6 +159,7 @@ def run_scenario(scenario_label, candidate_hop_lengths, params, dmax=None):
             R, Q, SKR, F = 0.0, 0.5, 0.0, 0.25
         else:
             R, Q, SKR, F = net.calculate_metrics(path)
+
         rows.append({
             "Scenario":        scenario_label,
             "Path (node ids)": path,
@@ -216,63 +220,64 @@ scenario_defs = {
     },
 }
 
-results = []
-for label, spec in scenario_defs.items():
-    df_s = run_scenario(label, spec["candidates"], params, dmax=spec["dmax"])
-    results.append(df_s)
+if __name__ == "__main__":
+    results = []
+    for label, spec in scenario_defs.items():
+        df_s = run_scenario(label, spec["candidates"], params, dmax=spec["dmax"])
+        results.append(df_s)
 
-full_results = pd.concat(results, ignore_index=True)
+    full_results = pd.concat(results, ignore_index=True)
 
-# ---------------------------------------------------------------------------
-# 5. Assertions -- check the PREDICTED clash, not "correctness"
-# ---------------------------------------------------------------------------
+    # ---------------------------------------------------------------------------
+    # 5. Assertions -- check the PREDICTED clash, not "correctness"
+    # ---------------------------------------------------------------------------
 
-def get(df, scenario, hops):
-    row = df[(df["Scenario"] == scenario) & (df["Hops"] == hops)]
-    assert len(row) == 1, f"expected exactly one match for {scenario}, hops={hops}"
-    return row.iloc[0]
+    def get_row(df, scenario, hops):
+        row = df[(df["Scenario"] == scenario) & (df["Hops"] == hops)]
+        assert len(row) == 1, f"expected exactly one match for {scenario}, hops={hops}"
+        return row.iloc[0]
 
-print("\n=== Checking predicted Dijkstra-vs-physics behaviour (no multiplexing) ===\n")
-checks = []
+    print("\n=== Checking predicted Dijkstra-vs-physics behaviour (no multiplexing) ===\n")
+    checks = []
 
-# Scenario 1: predict Dijkstra picks 1A, but physics prefers 1B -> mismatch
-r1a = get(full_results, "1: Baseline (90 km)", 1)
-r1b = get(full_results, "1: Baseline (90 km)", 2)
-checks.append(("1A selected by Dijkstra", bool(r1a["Selected?"])))
-checks.append(("1B is physically optimal (not 1A)", bool(r1b["Optimal SKR?"]) and not bool(r1a["Optimal SKR?"])))
-checks.append(("Scenario 1 clash confirmed (Dijkstra != physics)", bool(r1a["Selected?"]) and bool(r1b["Optimal SKR?"])))
+    # Scenario 1: predict Dijkstra picks 1A, but physics prefers 1B -> mismatch
+    r1a = get_row(full_results, "1: Baseline (90 km)", 1)
+    r1b = get_row(full_results, "1: Baseline (90 km)", 2)
+    checks.append(("1A selected by Dijkstra", bool(r1a["Selected?"])))
+    checks.append(("1B is physically optimal (not 1A)", bool(r1b["Optimal SKR?"]) and not bool(r1a["Optimal SKR?"])))
+    checks.append(("Scenario 1 clash confirmed (Dijkstra != physics)", bool(r1a["Selected?"]) and bool(r1b["Optimal SKR?"])))
 
-# Scenario 2: predict Dijkstra picks 2A, physics likely prefers 2B -> mismatch
-r2a = get(full_results, "2: Short Detour", 2)
-r2b = get(full_results, "2: Short Detour", 3)
-checks.append(("2A selected by Dijkstra", bool(r2a["Selected?"])))
-checks.append(("2B is physically optimal (not 2A)", bool(r2b["Optimal SKR?"]) and not bool(r2a["Optimal SKR?"])))
+    # Scenario 2: predict Dijkstra picks 2A, physics likely prefers 2B -> mismatch
+    r2a = get_row(full_results, "2: Short Detour", 2)
+    r2b = get_row(full_results, "2: Short Detour", 3)
+    checks.append(("2A selected by Dijkstra", bool(r2a["Selected?"])))
+    checks.append(("2B is physically optimal (not 2A)", bool(r2b["Optimal SKR?"]) and not bool(r2a["Optimal SKR?"])))
 
-# Scenario 3: predict distance penalty wins -> Dijkstra picks 3B, which is also optimal -> match
-r3b = get(full_results, "3: Massive Detour", 4)
-checks.append(("3B selected by Dijkstra (distance penalty finally dominates)", bool(r3b["Selected?"])))
-checks.append(("3B is physically optimal", bool(r3b["Optimal SKR?"])))
+    # Scenario 3: predict distance penalty wins -> Dijkstra picks 3B, which is also optimal -> match
+    r3b = get_row(full_results, "3: Massive Detour", 4)
+    checks.append(("3B selected by Dijkstra (distance penalty finally dominates)", bool(r3b["Selected?"])))
+    checks.append(("3B is physically optimal", bool(r3b["Optimal SKR?"])))
 
-# Scenario 4 unpruned: predict 4A selected despite ~0 SKR
-r4a_un = get(full_results, "4: Unpruned", 1)
-checks.append(("4A selected despite noise-dominated SKR (unpruned)", bool(r4a_un["Selected?"])))
-checks.append(("4A SKR ~ 0 (unpruned)", r4a_un["SKR (bit/s)"] < 1e-3))
+    # Scenario 4 unpruned: predict 4A selected despite ~0 SKR
+    r4a_un = get_row(full_results, "4: Unpruned", 1)
+    checks.append(("4A selected despite noise-dominated SKR (unpruned)", bool(r4a_un["Selected?"])))
+    checks.append(("4A SKR ~ 0 (unpruned)", r4a_un["SKR (bit/s)"] < 1e-3))
 
-# Scenario 4 pruned: predict 4A removed, 4B forced/selected
-r4a_pr = get(full_results, "4: Pruned (dmax <= 111)", 1)
-r4b_pr = get(full_results, "4: Pruned (dmax <= 111)", 4)
-checks.append(("4A not selected after pruning", not bool(r4a_pr["Selected?"])))
-checks.append(("4B selected after pruning", bool(r4b_pr["Selected?"])))
+    # Scenario 4 pruned: predict 4A removed, 4B forced/selected
+    r4a_pr = get_row(full_results, "4: Pruned (dmax <= 111)", 1)
+    r4b_pr = get_row(full_results, "4: Pruned (dmax <= 111)", 4)
+    checks.append(("4A not selected after pruning", not bool(r4a_pr["Selected?"])))
+    checks.append(("4B selected after pruning", bool(r4b_pr["Selected?"])))
 
-all_passed = True
-for name, ok in checks:
-    print(f"  [{'PASS' if ok else 'FAIL'}] {name}")
-    all_passed &= ok
+    all_passed = True
+    for name, ok in checks:
+        print(f"  [{'PASS' if ok else 'FAIL'}] {name}")
+        all_passed &= ok
 
-print(f"\n{'ALL PREDICTIONS CONFIRMED' if all_passed else 'SOME PREDICTIONS DID NOT HOLD -- inspect table below'}\n")
+    print(f"\n{'ALL PREDICTIONS CONFIRMED' if all_passed else 'SOME PREDICTIONS DID NOT HOLD -- inspect table below'}\n")
 
-pd.set_option("display.float_format", lambda x: f"{x:.4g}")
-print(full_results.to_string(index=False))
+    pd.set_option("display.float_format", lambda x: f"{x:.4g}")
+    print(full_results.to_string(index=False))
 
-full_results.to_csv("routing_scenario_results_no_multiplexing.csv", index=False)
-print("\nSaved full results to routing_scenario_results_no_multiplexing.csv")
+    full_results.to_csv(OUTPUT_CSV, index=False)
+    print(f"\nSaved full results to {OUTPUT_CSV}")

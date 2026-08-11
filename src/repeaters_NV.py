@@ -38,7 +38,7 @@ import copy
 import numpy as np
 import networkx as nx
 import pandas as pd
-
+from src.network_funcs import S2_graph_definite_N
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -127,7 +127,6 @@ def build_s2_graph(N, beta, mu, scale='city', D=2, sample_from_file=False):
     dist   : np.ndarray (N, N)  Scaled distance matrix [km].
     coords : np.ndarray (N, 3)  Unit-sphere coordinates.
     """
-    from network_funcs import S2_graph_definite_N
 
     A, dist, coords = S2_graph_definite_N(
         N, beta, mu, D=D,

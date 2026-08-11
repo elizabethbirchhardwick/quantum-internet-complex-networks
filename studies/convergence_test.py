@@ -1,13 +1,54 @@
+"""
+convergence_test.py
+
+Evaluates how the macroscopic network averages (SKR and Entanglement Rate)
+converge as the number of sampled source nodes increases.
+
+The script runs a full simulation up to max_sources over multiple random
+topologies, calculates the true ensemble average, and then finds the
+Mean Relative Error (MRE) at a chosen sample size (N=150) to justify the
+sampling methodology used in the rest of the thesis.
+
+Raw results are cached to a .npz file in the `results/` directory to prevent
+re-running the expensive simulation unnecessarily.
+"""
+
+import os
+import sys
 import numpy as np
 import matplotlib.pyplot as plt
 import random
-import os
+import seaborn as sns
 
-# Import your existing framework
+# ---------------------------------------------------------------------------
+# Path Setup
+# ---------------------------------------------------------------------------
+current_dir = os.path.dirname(os.path.abspath(__file__))
+parent_dir = os.path.dirname(current_dir)
+if parent_dir not in sys.path:
+    sys.path.append(parent_dir)
+
 from src.repeaters_NV import RepeaterParams, QuantumRepeaterNetwork, build_density_graph
 
-DATA_FILE = "convergence_data.npz"
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+N = 1000
+RHO = 1e-2
+BETA = 2.6261
+MU = 0.0233
+MAX_SOURCES = 1000       # Run to 1000 to establish exact ground truth
+CHOSEN_N = 150           # Sample size to highlight and extract MRE for
+NUM_GRAPHS = 10          # Averaging over 10 graphs
 
+# Define output paths
+RESULTS_DIR = os.path.join(parent_dir, "results")
+FIGURES_DIR = os.path.join(parent_dir, "figures")
+os.makedirs(RESULTS_DIR, exist_ok=True)
+os.makedirs(FIGURES_DIR, exist_ok=True)
+
+DATA_FILE = os.path.join(RESULTS_DIR, "convergence_data.npz")
+PLOT_FILE = os.path.join(FIGURES_DIR, "convergence_thesis_style.png")
 
 def run_convergence_test():
     # 1. Setup Parameters
@@ -22,12 +63,7 @@ def run_convergence_test():
     params.P_BSM = 0.9993
     params.eta_M = 0.46
     params.T_coh = 0.05
-
-    N = 1000
-    rho = 1e-2
-    max_sources = 1000  # Running to 1000 to get the exact ground truth
-    chosen_n = 150  # The sample size you want to highlight and extract MRE for
-    num_graphs = 10  # Averaging over 10 graphs as specified
+    params.M = 20           # Set multiplexing to 20 for this study
 
     # --- Check if data already exists ---
     if os.path.exists(DATA_FILE):
@@ -37,18 +73,17 @@ def run_convergence_test():
         global_skrs = data['skrs']
     else:
         print(f"No existing data found. Starting full simulation...")
-        global_rates = np.zeros((num_graphs, max_sources))
-        global_skrs = np.zeros((num_graphs, max_sources))
+        global_rates = np.zeros((NUM_GRAPHS, MAX_SOURCES))
+        global_skrs = np.zeros((NUM_GRAPHS, MAX_SOURCES))
 
-        for g_idx in range(num_graphs):
-            print(f"Generating graph {g_idx + 1}/{num_graphs} at density {rho}...")
+        for g_idx in range(NUM_GRAPHS):
+            print(f"Generating graph {g_idx + 1}/{NUM_GRAPHS} at density {RHO}...")
 
             # Build the graph
-            A, dist, coords, scale_km = build_density_graph(N, rho, beta=2.6261, mu=0.0233)
+            A, dist, coords, scale_km = build_density_graph(N, RHO, beta=BETA, mu=MU)
 
             # Initialize the repeater network
-            net = QuantumRepeaterNetwork(params, A, dist, coords, scale=scale_km,
-                                         architecture='node', multiplexing_type='accumulated', M=20)
+            net = QuantumRepeaterNetwork(params, A, dist, coords, scale=scale_km)
 
             # Shuffle nodes for random incremental sampling
             all_nodes = list(range(N))
@@ -59,9 +94,8 @@ def run_convergence_test():
             n_attempted = 0
 
             print("  Evaluating sources...")
-            for i in range(max_sources):
+            for i in range(MAX_SOURCES):
                 source = all_nodes[i]
-
                 df = net.analyze_all_paths(source)
 
                 source_skr_sum = sum(max(row['SKR'], 0) for _, row in df.iterrows())
@@ -95,14 +129,12 @@ def run_convergence_test():
     rel_error_rates = np.abs(mean_rates - true_ensemble_rate) / (true_ensemble_rate + epsilon)
     rel_error_skrs = np.abs(mean_skrs - true_ensemble_skr) / (true_ensemble_skr + epsilon)
 
-    sources_x = np.arange(1, max_sources + 1)
+    sources_x = np.arange(1, MAX_SOURCES + 1)
 
     # 3. Plotting (Thesis Style)
     print("Plotting results...")
-    import seaborn as sns
-    sns.set_theme(style="ticks")  # Ticks style removes the seaborn background
+    sns.set_theme(style="ticks")
 
-    # Adjust figsize to give square-ish plots.
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 5.5))
 
     # --- Plot a: Entanglement Rate ---
@@ -111,13 +143,11 @@ def run_convergence_test():
     ax1.set_xlabel(r'$N_{\rm sources}$', fontsize=16)
     ax1.set_ylabel(r'Avg $R_{\rm ent}$ (pairs/s)', fontsize=16)
     ax1.tick_params(axis='both', which='major', labelsize=14)
-    ax1.grid(False)  # Ensure no grid
-    ax1.set_box_aspect(1)  # Force perfectly square plot
-    ax1.axvline(x=chosen_n, color='gray', linestyle=':', label=f'$n={chosen_n}$')
+    ax1.grid(False)
+    ax1.set_box_aspect(1)
+    ax1.axvline(x=CHOSEN_N, color='gray', linestyle=':', label=f'$n={CHOSEN_N}$')
     ax1.text(-0.15, 1.05, '(a)', transform=ax1.transAxes, fontsize=18, fontweight='bold', va='top')
     ax1.legend(loc='lower right', frameon=False, fontsize=14)
-
-    # Limit the x-axis to clearly show the convergence region
     ax1.set_xlim(0, 500)
 
     # --- Plot b: SKR ---
@@ -126,31 +156,29 @@ def run_convergence_test():
     ax2.set_xlabel(r'$N_{\rm sources}$', fontsize=16)
     ax2.set_ylabel(r'Avg SKR (bits/s)', fontsize=16)
     ax2.tick_params(axis='both', which='major', labelsize=14)
-    ax2.grid(False)  # Ensure no grid
-    ax2.set_box_aspect(1)  # Force perfectly square plot
-    ax2.axvline(x=chosen_n, color='gray', linestyle=':', label=f'$n={chosen_n}$')
+    ax2.grid(False)
+    ax2.set_box_aspect(1)
+    ax2.axvline(x=CHOSEN_N, color='gray', linestyle=':', label=f'$n={CHOSEN_N}$')
     ax2.text(-0.15, 1.05, '(b)', transform=ax2.transAxes, fontsize=18, fontweight='bold', va='top')
     ax2.legend(loc='lower right', frameon=False, fontsize=14)
-
     ax2.set_xlim(0, 500)
 
-    sns.despine()  # Removes top and right borders
+    sns.despine()
     plt.tight_layout()
-    plt.savefig('convergence_thesis_style.png', dpi=300, bbox_inches='tight')
-    print("Saved as convergence_thesis_style.png")
+    plt.savefig(PLOT_FILE, dpi=300, bbox_inches='tight')
+    print(f"Saved plot as {PLOT_FILE}")
 
     # 4. Print the MRE for the thesis text
-    mre_rate_150 = rel_error_rates[chosen_n - 1] * 100
-    mre_skr_150 = rel_error_skrs[chosen_n - 1] * 100
+    mre_rate_150 = rel_error_rates[CHOSEN_N - 1] * 100
+    mre_skr_150 = rel_error_skrs[CHOSEN_N - 1] * 100
 
     print("\n--- MRE RESULTS FOR THESIS TEXT ---")
-    print(f"At N = {chosen_n} sources:")
+    print(f"At N = {CHOSEN_N} sources:")
     print(f"Mean Relative Error for R_ent : {mre_rate_150:.4f}%")
     print(f"Mean Relative Error for SKR   : {mre_skr_150:.4f}%")
     print("-----------------------------------")
 
     plt.show()
-
 
 if __name__ == "__main__":
     run_convergence_test()
