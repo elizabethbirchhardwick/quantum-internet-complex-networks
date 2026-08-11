@@ -185,7 +185,7 @@ def plot_werner_validation_thesis_style(p, L_list, max_hops=10, save_path=None):
     plt.tight_layout()
 
     if save_path is None:
-        save_path = 'werner_validation_thesis_style.pdf'
+        save_path = '../figures/werner_validation_thesis_style.pdf'
     plt.savefig(save_path, bbox_inches='tight')
     print(f"Graph successfully saved to: {save_path}")
     plt.show()

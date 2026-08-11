@@ -20,7 +20,7 @@ import pandas as pd
 import networkx as nx
 from tqdm import tqdm  # pip install tqdm --break-system-packages   (or just delete the tqdm wrapper below)
 
-from repeaters_NV import RepeaterParams, QuantumRepeaterNetwork, build_density_graph
+from src.repeaters_NV import RepeaterParams, QuantumRepeaterNetwork, build_density_graph
 
 # ---------------------------------------------------------------------------
 # Config -- EDIT THESE

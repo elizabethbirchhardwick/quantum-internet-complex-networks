@@ -53,7 +53,7 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm  # pip install tqdm --break-system-packages
 
-from repeaters_NV import RepeaterParams, QuantumRepeaterNetwork, build_density_graph
+from src.repeaters_NV import RepeaterParams, QuantumRepeaterNetwork, build_density_graph
 
 # ---------------------------------------------------------------------------
 # Config -- EDIT THESE

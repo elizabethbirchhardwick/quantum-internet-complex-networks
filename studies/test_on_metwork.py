@@ -31,7 +31,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from repeaters_NV import RepeaterParams, QuantumRepeaterNetwork, build_s2_graph, build_density_graph
+from src.repeaters_NV import RepeaterParams, QuantumRepeaterNetwork, build_density_graph
 
 # ---------------------------------------------------------------------------
 # 1. Parameters -- SAME CAVEAT AS test_routing_scenarios.py:

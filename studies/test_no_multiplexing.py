@@ -42,7 +42,7 @@ import copy
 import numpy as np
 import pandas as pd
 
-from repeaters_NV import RepeaterParams, QuantumRepeaterNetwork
+from src.repeaters_NV import RepeaterParams, QuantumRepeaterNetwork
 
 pd.set_option("display.width", 160)
 pd.set_option("display.max_columns", None)

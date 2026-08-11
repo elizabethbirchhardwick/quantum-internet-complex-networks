@@ -4,7 +4,7 @@ import random
 import os
 
 # Import your existing framework
-from repeaters_NV import RepeaterParams, QuantumRepeaterNetwork, build_density_graph
+from src.repeaters_NV import RepeaterParams, QuantumRepeaterNetwork, build_density_graph
 
 DATA_FILE = "convergence_data.npz"
 

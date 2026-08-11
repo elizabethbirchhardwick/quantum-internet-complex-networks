@@ -2,9 +2,9 @@
 density_study.py
 
 Sweep node density for a quantum repeater network (S2 graph), for two
-multiplexing settings (no mux vs. M=20 accumulated mux), computing
-network-level SKR / QBER / Fidelity / entanglement rate / reachability at
-each density.
+multiplexing settings (M=1, i.e. no multiplexing, vs. M=20 accumulated
+multiplexing), computing network-level SKR / QBER / Fidelity /
+entanglement rate / reachability at each density.
 
 Pruning (by minimum elementary-link rate) is applied BEFORE metrics are
 computed, since it changes which paths Dijkstra can even choose -- this is
@@ -14,28 +14,10 @@ pruned graph.
 Everything is written to a CSV so the (expensive) simulation only has to be
 run once; plot_density_study.py reads that CSV and makes the figures.
 
-CHANGE LOG:
-  * Added avg_ent_rate (entanglement generation rate, column 'R' from
-    analyze_all_paths -- R_entanglement = raw_rate * fidelity) -- this was
-    missing before.
-
-Assumptions made (not specified in the request -- edit if wrong):
-  * params.V (source/Barrett-Kok visibility) is not set anywhere in your
-    example scripts but IS required by F_link()/calculate_metrics(). Set to
-    0.95 below; change if you have a different design value. (Note: an
-    earlier version of this docstring said 0.9 -- the code always used
-    0.95. Flagging in case that was a typo either way.)
-  * BETA / MU (S2 graph parameters) reused from your percolation study
-    script (2.6261 / 0.0233).
-  * Network-level metrics (SKR, QBER, F, reachability, ent. rate) are
-    averaged over a *sample* of source nodes per graph rather than all
-    N=1000 sources. With N=1000, analyze_all_paths() runs one Dijkstra per
-    source, so all N sources x 30 densities x 5 reps x 2 mux cases would
-    mean ~300,000 Dijkstra calls on 1000-node graphs -- likely hours of
-    runtime. Sampling N_SOURCES=50 sources per graph gives a statistically
-    stable estimate (same idea as your repetitions) while keeping runtime
-    reasonable. Set N_SOURCES = N to reproduce the exact network_metrics()
-    behaviour from repeaters_NV.py if you have time to let it run.
+Network-level metrics (SKR, QBER, F, reachability, ent. rate) are averaged
+over a random sample of N_SOURCES source nodes per graph rather than all N
+sources, to keep the runtime of the full density x repetition sweep
+reasonable. Set N_SOURCES = N to average over every source instead.
 """
 
 import time
@@ -43,7 +25,7 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm  # pip install tqdm --break-system-packages  (or drop the wrapper)
 
-from repeaters_NV import RepeaterParams, QuantumRepeaterNetwork, build_density_graph
+from src.repeaters_NV import RepeaterParams, QuantumRepeaterNetwork, build_density_graph
 
 # ---------------------------------------------------------------------------
 # Config -- EDIT THESE
@@ -53,12 +35,12 @@ N        = 1000
 BETA     = 2.6261
 MU       = 0.0233
 N_REPS   = 10
-N_SOURCES = 150          # sampled sources per graph, see assumptions above
+N_SOURCES = 150          # sampled sources per graph, see note above
 
 DENSITIES = np.logspace(-4, 1, 50)   # nodes / km^2
 
-KMIN_NO_MUX = 100        # pairs/s, pruning threshold, no multiplexing
-KMIN_MUX20  = 1000        # pairs/s, pruning threshold, M = 20 multiplexing
+KMIN_NO_MUX = 100        # pairs/s, pruning threshold, M = 1 (no multiplexing)
+KMIN_MUX20  = 1000       # pairs/s, pruning threshold, M = 20 multiplexing
 M_MUX       = 20
 
 OUTPUT_CSV = "density_results.csv"
@@ -119,17 +101,15 @@ def compute_network_metrics(net, n_sources, rng):
 # Sweep
 # ---------------------------------------------------------------------------
 
-def run_case(mux_label, multiplexing_type, M, k_min, rng):
-    """Sweep density x repetitions for one multiplexing setting."""
+def run_case(mux_label, M, k_min, rng):
+    """Sweep density x repetitions for one multiplexing setting (M modes)."""
     rows = []
     for rho in tqdm(DENSITIES, desc=f"[{mux_label}] density sweep"):
         for rep in range(N_REPS):
             A, dist, coords, scale_km = build_density_graph(N, rho, BETA, MU)
 
             net = QuantumRepeaterNetwork(
-                params, A, dist, coords,
-                architecture="node", scale=scale_km,
-                multiplexing_type=multiplexing_type, M=M,
+                params, A, dist, coords, scale=scale_km, M=M,
             )
 
             # Prune BEFORE computing metrics -- this changes which paths
@@ -163,10 +143,8 @@ if __name__ == "__main__":
     rng = np.random.default_rng(42)
 
     all_rows = []
-    all_rows += run_case("no_mux", multiplexing_type=None, M=1,
-                          k_min=KMIN_NO_MUX, rng=rng)
-    all_rows += run_case("mux20", multiplexing_type="accumulated", M=M_MUX,
-                          k_min=KMIN_MUX20, rng=rng)
+    all_rows += run_case("no_mux", M=1, k_min=KMIN_NO_MUX, rng=rng)
+    all_rows += run_case("mux20", M=M_MUX, k_min=KMIN_MUX20, rng=rng)
 
     df = pd.DataFrame(all_rows)
     df.to_csv(OUTPUT_CSV, index=False)
