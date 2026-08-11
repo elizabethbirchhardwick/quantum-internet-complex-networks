@@ -1,0 +1,44 @@
+# -----------------------------
+# PyCharm & IDE files
+# -----------------------------
+.idea/
+.vscode/
+
+# -----------------------------
+# Python background files
+# -----------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+
+# -----------------------------
+# Jupyter Notebooks
+# -----------------------------
+.ipynb_checkpoints/
+
+# -----------------------------
+# Virtual Environments
+# -----------------------------
+# (Assuming you use one of these standard names for your environment)
+venv/
+env/
+.env/
+.venv/
+
+# -----------------------------
+# OS generated files
+# -----------------------------
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# -----------------------------
+# Optional: Large Data Files
+# -----------------------------
+# If your CSV results get too large for GitHub (over 100MB),
+# uncomment the line below to ignore them:
+# results/*.csv
