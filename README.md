@@ -51,8 +51,8 @@ The main source files are:
 Clone the repository and move into the project directory:
 
 ```bash
-git clone <repository-url>
-cd <repository-name>
+git clone https://github.com/elizabethbirchhardwick/quantum-internet-complex-networks.git
+cd quantum-repeater-network
 ```
 
 Install the required Python packages:
